@@ -23,12 +23,28 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Kinetik Hub")]
 [assembly: AssemblyProduct("Kinetik Hub")]
 [assembly: AssemblyCopyright("Copyright © 2026 Akila Sella Hennedige")]
-[assembly: AssemblyVersion("2.3.0.0")]
-[assembly: AssemblyFileVersion("2.3.0.0")]
+[assembly: AssemblyVersion("2.3.1.0")]
+[assembly: AssemblyFileVersion("2.3.1.0")]
 
 static class Program
 {
-    public const string Version = "2.3.0";
+    public const string Version = "2.3.1";
+
+    [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+    [DllImport("kernel32.dll")] static extern bool SetProcessWorkingSetSize(IntPtr p, IntPtr min, IntPtr max);
+
+    // Hub mostly sits in the tray: after its window closes or a job finishes, give the memory it no longer needs back
+    // to Windows (the same as the other Kinetik apps; KINETIK_SKIP_TRIM / KINETIK_MEASURE_TRIM work here too).
+    public static void TrimMemory() { KinetikSuite.MemoryPolicy.Measure("KinetikHub", TrimMemoryCore); }
+
+    static void TrimMemoryCore()
+    {
+        System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        try { SetProcessWorkingSetSize(GetCurrentProcess(), (IntPtr)(-1), (IntPtr)(-1)); } catch { }
+    }
     public static bool Demo, AtStartup, OpenUpdates;
     public static string ShotPath; // --shot file.png: draws the window into a PNG and quits (for the README screenshot)
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -387,9 +403,11 @@ static class Places
         try
         {
             var built = File.GetLastWriteTime(exe);
-            foreach (var pr in Running.Of(a))
-                using (pr)
-                    try { if (pr.MainModule.FileName.Equals(exe, StringComparison.OrdinalIgnoreCase) && pr.StartTime < built.AddSeconds(-2)) return true; } catch { }
+            foreach (var e in Running.Entries(a)) // the table's start time and cached path, without opening the process
+            {
+                var path = ProcTable.PathOf(e);
+                if (path != null && path.Equals(exe, StringComparison.OrdinalIgnoreCase) && DateTime.FromFileTime(e.Created) < built.AddSeconds(-2)) return true;
+            }
         }
         catch { }
         return false;
@@ -519,44 +537,132 @@ static class WidgetVisibility
     }
 }
 
-static class Running
+// What's running, for every app at once. The window refreshes every app's row every two seconds, and each row asks
+// several times; before 2.3.1 every question ran Process.GetProcessesByName (a snapshot of every process and thread
+// on the PC) plus another full snapshot per match to check its name, and read MainModule (walking the module list)
+// for its path. Now one NtQuerySystemInformation snapshot a second serves every app, and each process's path is read
+// once and kept for as long as that process lives.
+static class ProcTable
 {
-    static readonly object processGate = new object();
-    static readonly Dictionary<string, Tuple<DateTime, int[]>> processes = new Dictionary<string, Tuple<DateTime, int[]>>();
-    public static void Invalidate() { lock (processGate) processes.Clear(); }
-    public static Process[] Of(AppDef a)
+    public struct Entry { public int Pid; public string Name; public long Created; }
+
+    [DllImport("ntdll.dll")] static extern int NtQuerySystemInformation(int infoClass, IntPtr buffer, int length, out int needed);
+    const int InfoLengthMismatch = unchecked((int)0xC0000004);
+    static readonly object gate = new object();
+    static List<Entry> table; static DateTime at; static int lastSize = 256 * 1024;
+    static readonly Dictionary<long, string> paths = new Dictionary<long, string>(); // (pid, start) → MainModule path, null = unreadable
+
+    public static void Invalidate() { lock (gate) table = null; }
+
+    // Every process, at most a second old. Name as Process.ProcessName gives it (no ".exe").
+    public static List<Entry> Current()
     {
-        lock (processGate)
+        lock (gate)
         {
-            Tuple<DateTime, int[]> cached;
-            if (!processes.TryGetValue(a.Id, out cached) || (DateTime.UtcNow - cached.Item1).TotalSeconds >= 1)
-            {
-                var current = Process.GetProcessesByName(a.Id);
-                try { cached = Tuple.Create(DateTime.UtcNow, current.Select(p => p.Id).ToArray()); processes[a.Id] = cached; }
-                finally { foreach (var p in current) p.Dispose(); }
-            }
-            var live = new List<Process>();
-            foreach (var id in cached.Item2) try { var p = Process.GetProcessById(id); if (p.ProcessName == a.Id) live.Add(p); else p.Dispose(); } catch { }
-            return live.ToArray();
+            if (table != null && (DateTime.UtcNow - at).TotalSeconds < 1) return table;
+            var fresh = Take();
+            if (fresh == null) return table ?? new List<Entry>();
+            table = fresh; at = DateTime.UtcNow;
+            // forget paths of processes that have gone
+            var live = new HashSet<long>();
+            foreach (var e in fresh) live.Add(Key(e));
+            foreach (var k in paths.Keys.Where(k => !live.Contains(k)).ToList()) paths.Remove(k);
+            return table;
         }
     }
-    public static bool Is(AppDef a) { var ps = Of(a); foreach (var p in ps) p.Dispose(); return ps.Length > 0; }
+
+    static long Key(Entry e) { return ((long)e.Pid << 40) ^ e.Created; }
+
+    // The exe path, as Process.MainModule reads it, or null where that's refused (an app running as administrator).
+    public static string PathOf(Entry e)
+    {
+        string p;
+        lock (gate) if (paths.TryGetValue(Key(e), out p)) return p;
+        p = null;
+        try { using (var pr = Process.GetProcessById(e.Pid)) p = pr.MainModule.FileName; } catch { }
+        lock (gate) paths[Key(e)] = p;
+        return p;
+    }
+
+    static List<Entry> Take()
+    {
+        int size = lastSize;
+        IntPtr buf = Marshal.AllocHGlobal(size);
+        try
+        {
+            for (int tries = 0; ; tries++)
+            {
+                int needed;
+                int st = NtQuerySystemInformation(5, buf, size, out needed); // SystemProcessInformation
+                if (st == 0) break;
+                if (st != InfoLengthMismatch || tries >= 4) return null;
+                Marshal.FreeHGlobal(buf); buf = IntPtr.Zero;
+                size = Math.Max(size * 2, needed + 64 * 1024);
+                buf = Marshal.AllocHGlobal(size);
+            }
+            lastSize = size;
+            var list = new List<Entry>(512);
+            int off = 0;
+            while (true)
+            {
+                IntPtr r = buf + off; // SYSTEM_PROCESS_INFORMATION on x64
+                int bytes = Marshal.ReadInt16(r, 56) & 0xFFFF;
+                IntPtr name = Marshal.ReadIntPtr(r, 64);
+                string n = bytes > 0 && name != IntPtr.Zero ? Marshal.PtrToStringUni(name, bytes / 2) : "";
+                if (n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) n = n.Substring(0, n.Length - 4);
+                list.Add(new Entry { Pid = (int)(long)Marshal.ReadIntPtr(r, 80), Name = n, Created = Marshal.ReadInt64(r, 32) });
+                int next = Marshal.ReadInt32(r, 0);
+                if (next == 0) break;
+                off += next;
+            }
+            return list;
+        }
+        finally { if (buf != IntPtr.Zero) Marshal.FreeHGlobal(buf); }
+    }
+}
+
+static class Running
+{
+    public static void Invalidate() { ProcTable.Invalidate(); }
+
+    // This app's entries in the process table.
+    public static List<ProcTable.Entry> Entries(AppDef a)
+    {
+        var list = new List<ProcTable.Entry>();
+        foreach (var e in ProcTable.Current()) if (string.Equals(e.Name, a.Id, StringComparison.OrdinalIgnoreCase)) list.Add(e);
+        return list;
+    }
+
+    public static Process[] Of(AppDef a)
+    {
+        var live = new List<Process>();
+        foreach (var e in Entries(a))
+            try
+            {
+                var p = Process.GetProcessById(e.Pid);
+                // the table is up to a second old: make sure the id still belongs to this app
+                bool same; try { same = string.Equals(p.ProcessName, a.Id, StringComparison.OrdinalIgnoreCase); } catch { same = false; }
+                if (same) live.Add(p); else p.Dispose();
+            }
+            catch { }
+        return live.ToArray();
+    }
+
+    public static bool Is(AppDef a) { foreach (var e in ProcTable.Current()) if (string.Equals(e.Name, a.Id, StringComparison.OrdinalIgnoreCase)) return true; return false; }
 
     // null when it isn't running or (running as administrator) its path can't be read
     public static string PathOf(AppDef a)
     {
-        foreach (var p in Of(a))
-            using (p)
-                try { return p.MainModule.FileName; } catch { }
+        foreach (var e in Entries(a)) { var p = ProcTable.PathOf(e); if (p != null) return p; }
         return null;
     }
 
     public static bool Elevated(AppDef a)
     {
-        var ps = Of(a);
-        bool any = ps.Length > 0, readable = false;
-        foreach (var p in ps) using (p) try { var f = p.MainModule.FileName; readable = true; } catch { }
-        return any && !readable;
+        var es = Entries(a);
+        bool readable = false;
+        foreach (var e in es) if (ProcTable.PathOf(e) != null) readable = true;
+        return es.Count > 0 && !readable;
     }
 
     public static bool Start(AppDef a, string exe, bool asAdmin)
@@ -1373,6 +1479,7 @@ class HubContext : ApplicationContext
 
         daily.Tick += (s, e) => MaybeCheckUpdates(false);
         daily.Start();
+        TrimSoon(15000); // once startup has settled
 
         if (Program.AtStartup)
         {
@@ -1412,9 +1519,19 @@ class HubContext : ApplicationContext
 
     public Settings Cfg { get { return c; } }
 
+    // Trims memory once things have settled (a one-shot timer, so it never runs mid-interaction).
+    public void TrimSoon(int ms)
+    {
+        var t = new System.Windows.Forms.Timer { Interval = ms };
+        t.Tick += (s, e) => { t.Stop(); t.Dispose(); if (!Jobs.Busy && !checkingUpdates) Program.TrimMemory(); };
+        t.Start();
+    }
+
+    bool WindowOpen { get { return (form != null && !form.IsDisposed && form.Visible) || (updatesForm != null && !updatesForm.IsDisposed && updatesForm.Visible); } }
+
     public void ShowHub()
     {
-        if (form == null || form.IsDisposed) { form = new HubForm(this); form.Show(); }
+        if (form == null || form.IsDisposed) { form = new HubForm(this); form.FormClosed += (s, e) => TrimSoon(1500); form.Show(); }
         else { if (form.WindowState == FormWindowState.Minimized) form.WindowState = FormWindowState.Normal; form.Show(); form.Activate(); }
     }
 
@@ -1426,7 +1543,7 @@ class HubContext : ApplicationContext
 
     public void ShowUpdates()
     {
-        if (updatesForm == null || updatesForm.IsDisposed) { updatesForm = new UpdatesForm(this); updatesForm.Show(); }
+        if (updatesForm == null || updatesForm.IsDisposed) { updatesForm = new UpdatesForm(this); updatesForm.FormClosed += (s, e) => TrimSoon(1500); updatesForm.Show(); }
         else { if (updatesForm.WindowState == FormWindowState.Minimized) updatesForm.WindowState = FormWindowState.Normal; updatesForm.Activate(); }
         DateTime last;
         if (!DateTime.TryParse(c.LastCheck, null, DateTimeStyles.RoundtripKind, out last) || (DateTime.UtcNow - last).TotalHours >= 1) MaybeCheckUpdates(true);
@@ -1676,6 +1793,7 @@ class HubContext : ApplicationContext
             tray.Icon = trayBase;
             FreeSpin();
             tray.Text = Program.Demo ? "Kinetik Hub (demo)" : "Kinetik Hub";
+            if (!WindowOpen) TrimSoon(3000); // an update check or job finished in the background
         }
     }
 
