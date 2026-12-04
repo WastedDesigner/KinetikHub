@@ -566,7 +566,7 @@ static class ProcTable
             // forget paths of processes that have gone
             var live = new HashSet<long>();
             foreach (var e in fresh) live.Add(Key(e));
-            foreach (var k in paths.Keys.Where(k => !live.Contains(k)).ToList()) paths.Remove(k);
+            foreach (var gone in paths.Keys.Where(x => !live.Contains(x)).ToList()) paths.Remove(gone);
             return table;
         }
     }
