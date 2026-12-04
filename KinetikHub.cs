@@ -23,12 +23,12 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Kinetik Hub")]
 [assembly: AssemblyProduct("Kinetik Hub")]
 [assembly: AssemblyCopyright("Copyright © 2026 Akila Sella Hennedige")]
-[assembly: AssemblyVersion("2.2.0.0")]
-[assembly: AssemblyFileVersion("2.2.0.0")]
+[assembly: AssemblyVersion("2.3.0.0")]
+[assembly: AssemblyFileVersion("2.3.0.0")]
 
 static class Program
 {
-    public const string Version = "2.2.0";
+    public const string Version = "2.3.0";
     public static bool Demo, AtStartup, OpenUpdates;
     public static string ShotPath; // --shot file.png: draws the window into a PNG and quits (for the README screenshot)
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -1696,32 +1696,47 @@ class HubContext : ApplicationContext
 // ======================================================================= The window
 static class UI
 {
-    public static Color Page { get { return ThemePicker.Page; } }
-    public static Color Card { get { return ThemePicker.Card; } }
-    public static Color CardHi { get { return ThemePicker.CardHi; } }
-    public static Color Accent { get { return ThemePicker.Accent; } }
-    public static Color Text { get { return ThemePicker.TextCol; } }
-    public static Color Sub { get { return ThemePicker.SubCol; } }
-    public static Color Field { get { return KinetikSuite.Look.Current.Hover; } }
-    public static Color Good { get { return KinetikSuite.Look.Current.Good; } }
-    public static Color Warn { get { return KinetikSuite.Look.Current.Light ? Color.FromArgb(176, 112, 0) : Color.FromArgb(255, 170, 60); } }
-    public static Color Off { get { return KinetikSuite.Look.Current.Sub; } }
+    // Kinetik's Swiss-grid look, shared with Stats v6 "Signal": warm white and near-black, one structural orange.
+    static bool Lt { get { return KinetikSuite.Look.Current.Light; } }
+    public static readonly Color Orange = Color.FromArgb(255, 90, 0), Ink = Color.FromArgb(8, 8, 7), Paper = Color.FromArgb(247, 243, 235);
+    public static Color Page { get { return Lt ? Paper : Color.FromArgb(11, 11, 10); } }
+    public static Color Card { get { return Page; } }
+    public static Color CardHi { get { return Lt ? Color.FromArgb(238, 233, 223) : Color.FromArgb(28, 27, 25); } }
+    public static Color Accent { get { return Orange; } }
+    public static Color OnAccent { get { return Ink; } }
+    public static Color Text { get { return Lt ? Ink : Paper; } }
+    public static Color Sub { get { return Lt ? Color.FromArgb(98, 92, 84) : Color.FromArgb(160, 154, 144); } }
+    public static Color Field { get { return Lt ? Color.FromArgb(236, 231, 221) : Color.FromArgb(30, 29, 27); } }
+    public static Color Good { get { return Orange; } }
+    public static Color Warn { get { return Lt ? Color.FromArgb(200, 50, 0) : Color.FromArgb(255, 130, 70); } }
+    public static Color Off { get { return Sub; } }
+    public static float Px(Control c, float v) { return v * c.DeviceDpi / 96f; }
+    public static Font Impact(float pt) { return new Font(Draw.HasFont("Impact") ? "Impact" : "Arial Black", pt); }
+    public static Font Narrow(float pt, bool bold = true) { return new Font(Draw.HasFont("Arial Narrow") ? "Arial Narrow" : "Arial", pt, bold ? FontStyle.Bold : FontStyle.Regular); }
+    public static Font Mono(float pt) { return new Font("Courier New", pt); }
+    // A square tick box in the grid look.
+    public static void Square(CheckBox b)
+    {
+        b.FlatStyle = FlatStyle.Flat; b.BackColor = Color.Transparent; b.Font = Narrow(9f);
+        b.FlatAppearance.BorderColor = Text; b.FlatAppearance.BorderSize = 2; b.FlatAppearance.CheckedBackColor = Orange;
+        b.FlatAppearance.MouseOverBackColor = CardHi; b.FlatAppearance.MouseDownBackColor = Orange;
+    }
 }
 
-// A flat, rounded button in the window's dark style.
+// A square button with a hard outline: outlined, filled (Primary) or the big orange one (Hero).
 class FlatBtn : Control
 {
     bool hot, down;
-    public bool Primary;
+    public bool Primary, Hero;
     public FlatBtn(string text)
     {
         Text = text;
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
         Cursor = Cursors.Hand;
-        Font = new Font(Draw.Family, 9f);
+        Font = UI.Narrow(8.5f);
         BackColor = UI.Card;
     }
-    public void Fit() { Width = TextRenderer.MeasureText(Text, Font).Width + (int)(22 * DeviceDpi / 96f); Height = (int)(28 * DeviceDpi / 96f); }
+    public void Fit() { Width = TextRenderer.MeasureText(Text.ToUpperInvariant(), Font).Width + (int)(22 * DeviceDpi / 96f); Height = (int)(28 * DeviceDpi / 96f); }
     protected override void OnMouseEnter(EventArgs e) { hot = true; Invalidate(); base.OnMouseEnter(e); }
     protected override void OnMouseLeave(EventArgs e) { hot = down = false; Invalidate(); base.OnMouseLeave(e); }
     protected override void OnMouseDown(MouseEventArgs e) { down = true; Invalidate(); base.OnMouseDown(e); }
@@ -1730,15 +1745,60 @@ class FlatBtn : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
+        var bg = Parent != null ? Parent.BackColor : BackColor;
+        g.Clear(bg);
+        float bw = Math.Max(1f, 2f * DeviceDpi / 96f);
+        Color ink = UI.Text, fill, line = ink, txt;
+        bool lit = hot || down;
+        if (Hero) { fill = down ? Draw.Mix(UI.Orange, Color.Black, 0.2f) : lit ? Draw.Mix(UI.Orange, Color.White, 0.15f) : UI.Orange; txt = UI.Ink; line = UI.Ink; }
+        else if (Primary) { fill = lit ? UI.Orange : ink; txt = lit ? UI.Ink : UI.Page; }
+        else { fill = lit ? UI.Orange : bg; txt = lit ? UI.Ink : ink; }
+        if (!Enabled) { fill = bg; line = txt = Draw.Mix(ink, bg, 0.68f); }
+        using (var b = new SolidBrush(fill)) g.FillRectangle(b, 0, 0, Width, Height);
+        using (var pen = new Pen(line, bw) { Alignment = System.Drawing.Drawing2D.PenAlignment.Inset }) g.DrawRectangle(pen, bw / 2, bw / 2, Width - bw, Height - bw);
+        TextRenderer.DrawText(g, Text.ToUpperInvariant(), Font, ClientRectangle, txt, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+    }
+}
+
+// One line of the left rail: caps text, orange when it is the page you are on.
+class NavItem : Control
+{
+    bool hot;
+    public bool On;
+    public NavItem(string text)
+    {
+        Text = text;
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        Cursor = Cursors.Hand; Font = UI.Narrow(10.5f);
+    }
+    protected override void OnMouseEnter(EventArgs e) { hot = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { hot = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
         g.Clear(Parent != null ? Parent.BackColor : BackColor);
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-        Color fill = Primary ? (down ? Draw.Mix(UI.Accent, Color.Black, 0.2f) : hot ? Draw.Mix(UI.Accent, Color.White, 0.12f) : UI.Accent)
-                             : (down ? UI.Field : hot ? Draw.Mix(UI.Field, Color.White, 0.08f) : Draw.Mix(UI.Field, UI.Card, 0.3f));
-        if (!Enabled) fill = Draw.Mix(fill, UI.Card, 0.6f);
-        using (var p = Draw.Round(r, 8 * DeviceDpi / 96f))
-        using (var b = new SolidBrush(fill)) g.FillPath(b, p);
-        TextRenderer.DrawText(g, Text, Font, ClientRectangle, Enabled ? (Primary ? KinetikSuite.Look.Current.OnAccent : UI.Text) : UI.Off, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        int m = (int)UI.Px(this, 12);
+        var r = new Rectangle(m, 0, Width - 2 * m, Height);
+        if (On || hot) using (var b = new SolidBrush(On ? UI.Orange : UI.CardHi)) g.FillRectangle(b, r);
+        TextRenderer.DrawText(g, Text.ToUpperInvariant(), Font, new Rectangle(r.X + (int)UI.Px(this, 8), 0, r.Width, Height), On ? UI.Ink : UI.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+    }
+}
+
+// The big orange count in the header.
+class CountTile : Control
+{
+    string num = "0", cap = "";
+    public CountTile() { SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true); }
+    public void Set(string number, string caption) { if (num == number && cap == caption) return; num = number; cap = caption; Invalidate(); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(UI.Orange);
+        int p = (int)UI.Px(this, 12);
+        using (var f = UI.Impact(46f)) TextRenderer.DrawText(g, num.PadLeft(2, '0'), f, new Rectangle(p, (int)UI.Px(this, 2), Width - 2 * p, Height - (int)UI.Px(this, 26)), UI.Ink, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        using (var f = UI.Narrow(8.5f)) TextRenderer.DrawText(g, cap.ToUpperInvariant(), f, new Rectangle(p, Height - (int)UI.Px(this, 24), Width - 2 * p, (int)UI.Px(this, 18)), UI.Ink, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        float bw = UI.Px(this, 2);
+        using (var pen = new Pen(UI.Ink, bw) { Alignment = System.Drawing.Drawing2D.PenAlignment.Inset }) g.DrawRectangle(pen, bw / 2, bw / 2, Width - bw, Height - bw);
     }
 }
 
@@ -1752,8 +1812,40 @@ class HubForm : Form
     readonly Label foot = new Label { AutoSize = false };
     readonly CheckBox loginBox = new CheckBox(), trayBox = new CheckBox(), updBox = new CheckBox();
     readonly float k;
+    readonly ToolTip tips = new ToolTip();
+    Label meta; CountTile tile; int railLine1, railLine2;
+    const int WIN_W = 1024, WIN_H = 820, RAIL = 200, TOP = 46, FOOT = 72, HEAD_END = 192;
 
     int I(float v) { return (int)Math.Round(v * k); }
+
+    void Rail(NavItem n, int y, Action click)
+    {
+        n.SetBounds(0, I(y), I(RAIL) - I(2), I(34)); n.BackColor = UI.Page; n.Click += (s, e) => click();
+        Controls.Add(n);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        int bw = Math.Max(2, I(2)), W = ClientSize.Width, H = ClientSize.Height;
+        using (var ink = new SolidBrush(UI.Text))
+        {
+            g.FillRectangle(ink, 0, I(TOP) - bw, W, bw);                                   // under the top bar
+            g.FillRectangle(ink, I(RAIL) - bw, I(TOP), bw, H - I(TOP) - I(FOOT));          // right of the rail
+            g.FillRectangle(ink, 0, H - I(FOOT), W, bw);                                   // above the footer
+            g.FillRectangle(ink, I(RAIL), I(HEAD_END), W - I(RAIL), bw);                   // under the header
+            g.FillRectangle(ink, I(12), I(railLine1), I(RAIL) - I(26), 1);
+            g.FillRectangle(ink, I(12), I(railLine2), I(RAIL) - I(26), 1);
+            if (meta != null) g.FillRectangle(ink, meta.Left - I(14), I(86), 1, I(88));    // hairline beside the facts
+        }
+        using (var f = UI.Impact(15f))
+        {
+            TextRenderer.DrawText(g, "//", f, new Point(I(18), I(10)), UI.Orange, TextFormatFlags.NoPadding);
+            TextRenderer.DrawText(g, "KINETIK HUB", f, new Point(I(44), I(10)), UI.Text, TextFormatFlags.NoPadding);
+        }
+        using (var f = UI.Mono(9f))
+            TextRenderer.DrawText(g, "v" + Program.Version + " // WIN11", f, new Rectangle(0, 0, W - I(18), I(TOP)), UI.Sub, TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+    }
 
     public HubForm(HubContext hub)
     {
@@ -1767,33 +1859,40 @@ class HubForm : Form
         Font = new Font(Draw.Family, 9.5f);
         FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(I(820), I(704));
+        ClientSize = new Size(I(WIN_W), I(WIN_H));
 
-        // header: the Hub icon on a rounded tile, big title, and the two main actions on the right
-        var logo = new PictureBox { Left = I(24), Top = I(22), Width = I(48), Height = I(48), SizeMode = PictureBoxSizeMode.Zoom, BackColor = UI.Page };
-        try { using (var big = new Icon(Icon, new Size(48, 48))) logo.Image = big.ToBitmap(); } catch { }
-        var title = new Label { Text = "Kinetik Hub", Font = new Font(Draw.Family, 20f, FontStyle.Bold), AutoSize = true, Left = I(82), Top = I(16), ForeColor = UI.Text };
-        var sub = new Label { Text = "Launch, update and theme your Kinetik apps.", AutoSize = true, Left = I(85), Top = I(56), ForeColor = UI.Sub };
-        Controls.Add(logo); Controls.Add(title); Controls.Add(sub);
+        // Swiss grid: top bar, left rail, header with the suite's numbers, the apps as ruled cells, a footer
+        DoubleBuffered = true;
         var startAll = Btn("Start all", () => hub.StartAll(AppDef.All.Where(a => Places.Installed(a) != null && (c.Starts(a.Id) || a.Admin)).ToList(), null));
-        startAll.Primary = true; startAll.Width = I(96); startAll.Height = I(34);
-        var upd = Btn("Updates…", hub.ShowUpdates); upd.Width = I(100); upd.Height = I(34);
-        startAll.Left = I(820 - 24) - startAll.Width; upd.Left = startAll.Left - I(8) - upd.Width; startAll.Top = upd.Top = I(28);
-        Controls.Add(startAll); Controls.Add(upd);
+        startAll.Hero = true; startAll.Font = UI.Impact(12f); startAll.Width = I(150); startAll.Height = I(44);
+        startAll.Left = I(WIN_W - 18) - startAll.Width; startAll.Top = I(WIN_H - FOOT + 14);
+        Controls.Add(startAll);
 
-        var bar = new FlowLayoutPanel { Left = I(22), Top = I(92), Width = I(776), Height = I(36), BackColor = UI.Page, WrapContents = false };
-        bar.Controls.Add(Btn("App theme", () => ShowLookMenu(bar.Controls[0])));
-        bar.Controls.Add(Btn("Widget theme", ThemeAll));
-        bar.Controls.Add(Btn("Suite settings", () => { using (var f = new SuiteForm(this)) f.ShowDialog(this); }));
-        bar.Controls.Add(Btn("Back up all", BackupAll));
-        bar.Controls.Add(Btn("Restore all…", RestoreAll));
-        var view = Btn(c.ListView ? "Card view" : "List view", () => { });
-        view.Click += (s, e) => { c.ListView = !c.ListView; c.Save(); view.Text = c.ListView ? "Card view" : "List view"; view.Fit(); LayoutRows(); };
-        view.Fit(); bar.Controls.Add(view);
-        Controls.Add(bar);
+        Label Cap(string text, float x, float y, Font f, Color col) { var l = new Label { Text = text, AutoSize = true, Left = I(x), Top = I(y), Font = f, ForeColor = col, BackColor = Color.Transparent }; Controls.Add(l); return l; }
+        Cap("01 / APPS", RAIL + 18, 60, UI.Narrow(10f), UI.Orange);
+        Cap("SUITE\nOVERVIEW", RAIL + 16, 76, UI.Impact(34f), UI.Text);
+        meta = Cap("", WIN_W - 18 - 176 - 14 - 250, 90, UI.Mono(9f), UI.Text);
+        tile = new CountTile { Left = I(WIN_W - 18 - 176), Top = I(78), Width = I(176), Height = I(102) };
+        Controls.Add(tile);
 
-        // the apps as cards, two to a row
-        list.SetBounds(I(20), I(136), I(784), I(486));
+        // the rail: each line is a page or an action
+        int ry = TOP + 16;
+        Cap("MODULES", 18, ry, UI.Impact(11f), UI.Text); ry += 28;
+        var apps = new NavItem("Apps") { On = true }; Rail(apps, ry, () => { }); ry += 34;
+        Rail(new NavItem("Updates"), ry, hub.ShowUpdates); ry += 34 + 14; railLine1 = ry; ry += 12;
+        Cap("CUSTOMISE", 18, ry, UI.Impact(11f), UI.Text); ry += 28;
+        NavItem appTheme = null;
+        appTheme = new NavItem("App theme"); Rail(appTheme, ry, () => ShowLookMenu(appTheme)); ry += 34;
+        Rail(new NavItem("Widget theme"), ry, ThemeAll); ry += 34;
+        Rail(new NavItem("Suite settings"), ry, () => { using (var f = new SuiteForm(this)) f.ShowDialog(this); }); ry += 34;
+        var view = new NavItem(c.ListView ? "Card view" : "List view");
+        Rail(view, ry, () => { c.ListView = !c.ListView; c.Save(); view.Text = c.ListView ? "Card view" : "List view"; view.Invalidate(); LayoutRows(); }); ry += 34 + 14; railLine2 = ry; ry += 12;
+        Cap("SYSTEM", 18, ry, UI.Impact(11f), UI.Text); ry += 28;
+        Rail(new NavItem("Back up all"), ry, BackupAll); ry += 34;
+        Rail(new NavItem("Restore all…"), ry, RestoreAll);
+
+        // the apps as ruled cells, three to a row
+        list.SetBounds(I(RAIL + 18), I(HEAD_END + 12), I(WIN_W - RAIL - 36), I(WIN_H - FOOT - HEAD_END - 20));
         KinetikSuite.Look.Current.ScrollBars(list);
         list.BackColor = UI.Page;
         Controls.Add(list);
@@ -1804,19 +1903,20 @@ class HubForm : Form
         }
         LayoutRows();
 
-        loginBox.Text = "Start Kinetik Hub at login (it then starts the apps ticked \"At login\")";
-        loginBox.SetBounds(I(24), I(634), I(560), I(24)); loginBox.ForeColor = UI.Text;
+        loginBox.Text = "Start Hub at login";
+        loginBox.SetBounds(I(18), I(WIN_H - FOOT + 10), I(150), I(24)); UI.Square(loginBox); loginBox.ForeColor = UI.Text;
         loginBox.Checked = Startup.IsOn;
         loginBox.CheckedChanged += (s, e) => { if (Program.Demo) return; Startup.Set(loginBox.Checked); };
-        trayBox.Text = "Stay in the tray afterwards";
-        trayBox.SetBounds(I(24), I(658), I(260), I(24)); trayBox.ForeColor = UI.Text;
+        trayBox.Text = "Stay in tray";
+        trayBox.SetBounds(I(178), I(WIN_H - FOOT + 10), I(120), I(24)); UI.Square(trayBox); trayBox.ForeColor = UI.Text;
         trayBox.Checked = c.StayInTray;
         trayBox.CheckedChanged += (s, e) => { c.StayInTray = trayBox.Checked; c.Save(); };
-        updBox.Text = "Check GitHub for updates once a day";
-        updBox.SetBounds(I(294), I(658), I(280), I(24)); updBox.ForeColor = UI.Text;
+        updBox.Text = "Check GitHub daily";
+        updBox.SetBounds(I(308), I(WIN_H - FOOT + 10), I(170), I(24)); UI.Square(updBox); updBox.ForeColor = UI.Text;
         updBox.Checked = c.CheckUpdates;
         updBox.CheckedChanged += (s, e) => { c.CheckUpdates = updBox.Checked; c.Save(); };
-        foot.SetBounds(I(24), I(682), I(770), I(20)); foot.ForeColor = UI.Sub;
+        foot.SetBounds(I(18), I(WIN_H - FOOT + 42), I(WIN_W - 36 - 170), I(22)); foot.ForeColor = UI.Sub; foot.Font = UI.Mono(8.5f); foot.BackColor = Color.Transparent;
+        tips.SetToolTip(loginBox, "Hub starts at login, then starts the apps ticked \"At login\".");
         Controls.AddRange(new Control[] { loginBox, trayBox, updBox, foot });
 
         poll.Tick += (s, e) => RefreshRows();
@@ -1824,15 +1924,15 @@ class HubForm : Form
         RefreshRows();
     }
 
-    // Cards two to a row, or one row per app.
+    // Ruled cells three to a row, or one row per app. Neighbours overlap by their border so the rules stay 2 px.
     void LayoutRows()
     {
-        int n = 0;
+        int n = 0, ov = 2;
         foreach (var row in rows)
         {
             row.SetMode(c.ListView);
-            if (c.ListView) { row.Left = I(4); row.Top = I(n * (AppRow.LH + 8) + 4); }
-            else { row.Left = I((n % 2) * (AppRow.W + 10) + 4); row.Top = I((n / 2) * (AppRow.H + 12) + 4); }
+            if (c.ListView) { row.Left = 0; row.Top = I(n * (AppRow.LH - ov)); }
+            else { row.Left = I((n % 3) * (AppRow.W - ov)); row.Top = I((n / 3) * (AppRow.H - ov)); }
             n++;
         }
         list.AutoScrollPosition = new Point(0, 0);
@@ -1849,6 +1949,12 @@ class HubForm : Form
     public void RefreshRows()
     {
         foreach (var r in rows) r.RefreshState();
+        int total = rows.Count, inst = rows.Count(r => r.Installed), run = rows.Count(r => r.IsOn), upd = rows.Count(r => r.Attention);
+        tile.Set(run.ToString(), "running // now");
+        DateTime lc;
+        var checkedText = DateTime.TryParse(c.LastCheck, null, DateTimeStyles.RoundtripKind, out lc) ? lc.ToLocalTime().ToString("d MMM HH:mm").ToUpperInvariant() : "NEVER";
+        var metaText = "INSTALLED : " + inst + " / " + total + "\nRUNNING   : " + run + "\nUPDATES   : " + upd + "\nCHECKED   : " + checkedText + "\nHUB       : " + Program.Version;
+        if (meta.Text != metaText) meta.Text = metaText;
         loginBox.Checked = Startup.IsOn;
         if (c.LastCheck != checkedAt) { checkedAt = c.LastCheck; noteUntil = DateTime.MinValue; }
         if (Jobs.Busy) { foot.Text = Jobs.Progress; return; }
@@ -2008,37 +2114,41 @@ class HubForm : Form
 // One app: its icon, name, where it is, whether it's running, what's new for it, and its buttons.
 class AppRow : Panel
 {
-    public const int W = 372, H = 148; // a card, at 96 dpi
-    public const int LW = 756, LH = 60; // a list row
+    public const int W = 256, H = 190; // a cell, at 96 dpi
+    public const int LW = 764, LH = 58; // a list row
     bool compact;
+    public bool Installed, IsOn, Attention; // read by the header's numbers
 
-    // Card (two to a row) or list row (one per line): the same controls, placed differently.
+    // Cell (three to a row) or list row (one per line): the same controls, placed differently.
     public void SetMode(bool list)
     {
         compact = list;
         int w = list ? LW : W, h = list ? LH : H;
         Width = I(w); Height = I(h);
         more.Left = I(w - 14) - more.Width;
-        stop.Left = more.Left - I(6) - stop.Width;
-        run.Left = stop.Left - I(6) - run.Width;
-        deploy.Left = run.Left - I(6) - deploy.Width;
-        more.Top = run.Top = stop.Top = deploy.Top = list ? I(16) : I(H - 40);
+        stop.Left = more.Left - I(4) - stop.Width;
+        run.Left = stop.Left - I(4) - run.Width;
+        deploy.Left = run.Left - I(4) - deploy.Width;
+        more.Top = run.Top = stop.Top = deploy.Top = list ? I(15) : I(H - 38);
+        pic.Visible = false;
         if (list)
         {
-            pic.SetBounds(I(14), I(10), I(40), I(40));
-            name.SetBounds(I(70), I(8), I(175), I(24)); name.Font = new Font(Draw.Family, 10.5f, FontStyle.Bold);
-            where.SetBounds(I(70), I(32), I(w - 360), I(18)); where.Font = new Font(Draw.Family, 8.5f);
-            login.SetBounds(deploy.Left - I(106), I(18), I(100), I(24));
-            news.SetBounds(I(250), I(8), login.Left - I(254), I(24)); news.Font = new Font(Draw.Family, 8.5f, FontStyle.Bold);
-            where.Width = Math.Min(where.Width, login.Left - I(76));
+            num.SetBounds(I(14), I(20), I(30), I(18)); num.TextAlign = ContentAlignment.TopLeft;
+            name.SetBounds(I(46), I(8), I(220), I(26)); name.Font = UI.Impact(13f);
+            ver.SetBounds(I(46), I(33), I(220), I(18));
+            where.SetBounds(I(284), I(10), I(130), I(18)); where.TextAlign = ContentAlignment.TopLeft;
+            news.SetBounds(I(284), I(32), I(130), I(18)); news.Font = UI.Narrow(8.5f);
+            login.SetBounds(deploy.Left - I(112), I(17), I(104), I(24));
+            where.Width = Math.Min(where.Width, login.Left - where.Left - I(4)); news.Width = where.Width;
         }
         else
         {
-            pic.SetBounds(I(18), I(18), I(48), I(48));
-            name.SetBounds(I(84), I(16), I(W - 98), I(24)); name.Font = new Font(Draw.Family, 11f, FontStyle.Bold);
-            where.SetBounds(I(84), I(41), I(W - 98), I(18)); where.Font = new Font(Draw.Family, 8.5f);
-            news.SetBounds(I(84), I(60), I(W - 98), I(18)); news.Font = new Font(Draw.Family, 8.5f, FontStyle.Bold);
-            login.SetBounds(I(14), I(84), I(100), I(22));
+            num.SetBounds(I(14), I(10), I(40), I(16)); num.TextAlign = ContentAlignment.TopLeft;
+            where.SetBounds(I(60), I(10), I(W - 74), I(16)); where.TextAlign = ContentAlignment.TopRight;
+            name.SetBounds(I(12), I(30), I(W - 24), I(62)); name.Font = UI.Impact(17f);
+            ver.SetBounds(I(14), I(94), I(W - 28), I(16));
+            news.SetBounds(I(14), I(110), I(W - 28), I(16)); news.Font = UI.Narrow(8.5f);
+            login.SetBounds(I(12), I(128), I(120), I(22));
         }
         Invalidate();
     }
@@ -2046,7 +2156,7 @@ class AppRow : Panel
     readonly AppDef a;
     readonly float k;
     readonly PictureBox pic = new PictureBox { SizeMode = PictureBoxSizeMode.Zoom };
-    readonly Label name = new Label { AutoSize = false }, where = new Label { AutoSize = false }, news = new Label { AutoSize = false };
+    readonly Label name = new Label { AutoSize = false }, where = new Label { AutoSize = false }, news = new Label { AutoSize = false }, num = new Label { AutoSize = false }, ver = new Label { AutoSize = false };
     readonly CheckBox login = new CheckBox { Text = "At login" };
     readonly FlatBtn run, stop, deploy, more;
     readonly ContextMenuStrip moreMenu = KinetikSuite.MenuFocus.Attach(new ContextMenuStrip());
@@ -2059,17 +2169,17 @@ class AppRow : Panel
     public AppRow(HubForm owner, AppDef a, float scale, bool listMode)
     {
         this.owner = owner; this.a = a; k = scale;
-        BackColor = UI.Card;
+        BackColor = UI.Page;
         DoubleBuffered = true;
-        name.ForeColor = UI.Text; name.BackColor = UI.Card;
-        where.ForeColor = UI.Sub; where.BackColor = UI.Card; where.AutoEllipsis = true;
-        news.BackColor = UI.Card; news.TextAlign = ContentAlignment.MiddleLeft; news.AutoEllipsis = true;
+        foreach (var l in new[] { name, where, news, num, ver }) { l.BackColor = Color.Transparent; l.ForeColor = UI.Text; }
+        name.AutoEllipsis = ver.AutoEllipsis = where.AutoEllipsis = news.AutoEllipsis = true;
+        num.Font = UI.Impact(9f); where.Font = UI.Narrow(8.5f); ver.Font = UI.Mono(8f); news.TextAlign = ContentAlignment.TopLeft;
         pic.BackColor = Color.Transparent;
-        login.ForeColor = UI.Text; login.BackColor = UI.Card;
-        run = new FlatBtn("Start"); stop = new FlatBtn("Stop"); deploy = new FlatBtn("Deploy") { Primary = true }; more = new FlatBtn("⋯");
-        foreach (var b in new[] { run, stop, deploy, more }) { b.Height = I(28); b.BackColor = UI.Card; }
-        run.Width = I(70); stop.Width = I(58); deploy.Width = I(96); more.Width = I(32);
-        Controls.AddRange(new Control[] { pic, name, where, news, login, run, stop, deploy, more });
+        login.ForeColor = UI.Text; UI.Square(login);
+        run = new FlatBtn("Start"); stop = new FlatBtn("Stop"); deploy = new FlatBtn("Deploy") { Primary = true }; more = new FlatBtn("\u22EF");
+        foreach (var b in new[] { run, stop, deploy, more }) b.Height = I(28);
+        run.Width = I(62); stop.Width = I(46); deploy.Width = I(66); more.Width = I(30);
+        Controls.AddRange(new Control[] { pic, num, name, ver, where, news, login, run, stop, deploy, more });
         SetMode(listMode);
 
         run.Click += (s, e) => OnRun();
@@ -2079,22 +2189,22 @@ class AppRow : Panel
         login.CheckedChanged += (s, e) => { if (!syncing) OnLogin(); };
     }
 
+    Color statusSquare = Color.Transparent;
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
-        g.Clear(UI.Page);
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        var look = KinetikSuite.Look.Current;
-        var r = new RectangleF(0.5f, 0.5f, Width - 2, Height - 2);
-        using (var p = Draw.Round(r, I(compact ? 12 : 14)))
+        g.Clear(BackColor);
+        float bw = Math.Max(2f, 2f * k);
+        Color ink = Attention ? UI.Ink : UI.Text;
+        using (var pen = new Pen(UI.Text, bw) { Alignment = System.Drawing.Drawing2D.PenAlignment.Inset }) g.DrawRectangle(pen, bw / 2, bw / 2, Width - bw, Height - bw);
+        // the status square, in front of the status words
+        if (statusSquare.A > 0 && where.Text.Length > 0)
         {
-            using (var b = new SolidBrush(UI.Card)) g.FillPath(b, p);
-            using (var pen = new Pen(look.Border, 1)) g.DrawPath(pen, p);
+            int tw = TextRenderer.MeasureText(where.Text, where.Font, Size.Empty, TextFormatFlags.NoPadding).Width, sq = I(8);
+            int x = compact ? where.Left - I(14) : where.Right - tw - I(14), y = where.Top + (where.Height - sq) / 2 + I(1);
+            using (var b = new SolidBrush(statusSquare)) g.FillRectangle(b, x, y, sq, sq);
+            using (var pen = new Pen(ink, Math.Max(1f, k))) g.DrawRectangle(pen, x, y, sq - 1, sq - 1);
         }
-        // the app's icon sits on a soft accent-tinted tile
-        var tile = compact ? new RectangleF(I(10), I(6), I(48), I(48)) : new RectangleF(I(14), I(14), I(56), I(56));
-        using (var p = Draw.Round(tile, I(compact ? 12 : 14)))
-        using (var br = new LinearGradientBrush(tile, Draw.Mix(UI.Card, UI.Text, 0.07f), Draw.Mix(UI.Card, UI.Text, 0.02f), 45f)) g.FillPath(br, p);
     }
 
     Settings C { get { return owner.Hub.Cfg; } }
@@ -2116,31 +2226,40 @@ class AppRow : Panel
             }
             catch { }
         }
-        name.Text = a.Title;
-        name.ForeColor = exe != null ? UI.Text : UI.Off;
+        name.Text = compact ? a.Title.ToUpperInvariant() : a.Title.ToUpperInvariant().Replace("KINETIK ", "KINETIK\n");
         var v = exe != null ? Places.VersionOf(exe) : null;
-        string state = exe == null ? "Not installed" : on ? (Running.Elevated(a) ? "Running as administrator" : "Running") : "Not running";
-        // The folder it runs from, except that an app whose build folder isn't named after it (Kinetik Files builds
-        // into "dist") shows its own name there instead.
-        var folder = exe != null ? Path.GetFileName(Path.GetDirectoryName(exe)) : null;
-        if (folder != null && a.Source != a.Id && folder.Equals(a.Source, StringComparison.OrdinalIgnoreCase)) folder = a.Id;
-        where.Text = state + (exe != null ? "  ·  v" + Places.Short(v) + "  ·  " + folder : "  ·  " + a.Blurb);
-        if (exe != whereTip) { whereTip = exe; tips.SetToolTip(where, exe ?? ""); tips.SetToolTip(name, exe ?? ""); }
-        where.ForeColor = on ? UI.Good : UI.Sub;
+        string state = exe == null ? "NOT INSTALLED" : on ? (Running.Elevated(a) ? "RUNNING AS ADMIN" : "RUNNING") : "NOT RUNNING";
+        num.Text = (Array.IndexOf(AppDef.All, a) + 1).ToString("00");
+        ver.Text = a.Blurb + (exe != null ? " // v" + Places.Short(v) : "");
+        where.Text = state;
+        if (exe != whereTip) { whereTip = exe; tips.SetToolTip(where, exe ?? ""); tips.SetToolTip(name, exe ?? ""); tips.SetToolTip(ver, exe ?? ""); }
 
         var upd = owner.Hub.UpdateFor(a);
         // a new build: for the bar, one Program Files doesn't have yet; for an app running from its build, one that came after it started;
         // in the older two-folder layout, a build newer than the _Personal copy
         bool barNew = Places.BarPending(a, exe), restart = Places.RestartPending(a, exe), newer = exe != build && Places.BuildIsNewer(a, exe, build);
-        if (barNew || newer) { news.Text = "New build " + File.GetLastWriteTime(barNew ? exe : build).ToString("d MMM, h:mm tt"); news.ForeColor = UI.Accent; }
-        else if (restart) { news.Text = "New build: restart to use it"; news.ForeColor = UI.Accent; }
-        else if (upd != null) { news.Text = "Update: " + upd.Tag; news.ForeColor = UI.Warn; }
-        else news.Text = "";
+        string newsText = ""; bool newsWarn = false;
+        if (barNew || newer) newsText = "NEW BUILD " + File.GetLastWriteTime(barNew ? exe : build).ToString("d MMM, HH:mm").ToUpperInvariant();
+        else if (restart) newsText = "NEW BUILD: RESTART TO USE IT";
+        else if (upd != null) { newsText = "UPDATE: " + upd.Tag; newsWarn = true; }
         var latest = owner.Hub.LatestFor(a);
         bool canInstall = exe == null && latest != null && latest.Zip != null;
-        if (canInstall) { news.Text = latest.Tag + " on GitHub"; news.ForeColor = UI.Accent; }
+        if (canInstall) newsText = latest.Tag + " ON GITHUB";
+        news.Text = newsText;
         deploy.Visible = canInstall || (exe != null && (barNew || newer || restart || (upd != null && upd.Zip != null)));
-        deploy.Text = canInstall ? "Install" : barNew || newer ? "Deploy build" : restart ? "Restart now" : "Update";
+        deploy.Text = canInstall ? "Install" : barNew || newer ? "Deploy" : restart ? "Restart" : "Update";
+
+        // a cell that needs you (a build or an update to put in place) is the orange one
+        Installed = exe != null; IsOn = on; Attention = exe != null && deploy.Visible;
+        var cell = Attention ? UI.Orange : UI.Page;
+        var fg = Attention ? UI.Ink : UI.Text;
+        if (BackColor != cell) BackColor = cell;
+        num.ForeColor = ver.ForeColor = where.ForeColor = login.ForeColor = fg;
+        name.ForeColor = exe != null ? fg : UI.Off;
+        news.ForeColor = Attention ? UI.Ink : newsWarn ? UI.Warn : UI.Text;
+        login.FlatAppearance.BorderColor = fg; login.FlatAppearance.CheckedBackColor = Attention ? UI.Ink : UI.Orange;
+        statusSquare = exe == null ? UI.Off : on ? (Attention ? UI.Ink : UI.Orange) : (Attention ? UI.Orange : UI.Text);
+        Invalidate();
 
         run.Enabled = exe != null;
         run.Text = on ? "Restart" : "Start"; run.Primary = !on && exe != null && !deploy.Visible; run.Invalidate();
