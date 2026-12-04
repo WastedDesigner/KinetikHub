@@ -9,6 +9,12 @@
 
 > **About this project:** I made this for my own desktop and decided to share it in case anyone else finds it useful. If you run into a bug or have an idea for a feature, please open an issue.
 
+## What's new in 2.3.1
+
+- **Lighter while the window is open:** the app list refreshes every two seconds, and each row used to ask Windows for a full list of every process (several times) and read each running app's path again. One process snapshot a second now serves every app, and each running app's path is read once.
+- **Gives memory back:** Hub now trims its memory a few seconds after its window or the Updates window closes, after an update check or job finishes in the background, and once startup settles, like the other Kinetik apps.
+- **Leaner runtime settings:** no background GC thread, the GC's memory-saving mode, and a precompiled (ReadyToRun) exe, so less is compiled while it runs. The exe is larger.
+
 ## What's new in 2.1.2
 
 - **Updates work for .NET 8 apps:** Hub's check of a downloaded app failed on the newer single-file exes ("PE image does not have metadata"). It now reads the app name from the exe's version info.

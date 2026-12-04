@@ -18,7 +18,17 @@
     <ApplicationHighDpiMode>SystemAware</ApplicationHighDpiMode>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <NoWarn>SYSLIB0014;WFO1000;CS0618</NoWarn>
+    <!-- Memory, as in Kinetik Stats: a tray app with a small heap that mostly sits idle.
+         No background GC thread, no tiered-PGO instrumentation, and published builds carry precompiled code
+         (ReadyToRun) so less is compiled while it runs; the exe is larger. -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredPGO>false</TieredPGO>
+    <PublishReadyToRun>true</PublishReadyToRun>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- Compacts the large object heap rather than letting it grow with fragmentation. -->
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="7" />
+  </ItemGroup>
   <ItemGroup>
     <Compile Include="KinetikHub.cs;SuiteSupport.cs;JsonShim.cs" />
     <EmbeddedResource Include="icon.ico" LogicalName="icon.ico" />
