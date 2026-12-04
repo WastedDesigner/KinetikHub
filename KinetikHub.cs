@@ -23,12 +23,12 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Kinetik Hub")]
 [assembly: AssemblyProduct("Kinetik Hub")]
 [assembly: AssemblyCopyright("Copyright © 2026 Akila Sella Hennedige")]
-[assembly: AssemblyVersion("2.3.0.0")]
-[assembly: AssemblyFileVersion("2.3.0.0")]
+[assembly: AssemblyVersion("2.3.1.0")]
+[assembly: AssemblyFileVersion("2.3.1.0")]
 
 static class Program
 {
-    public const string Version = "2.3.0";
+    public const string Version = "2.3.1";
     public static bool Demo, AtStartup, OpenUpdates;
     public static string ShotPath; // --shot file.png: draws the window into a PNG and quits (for the README screenshot)
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -167,6 +167,7 @@ class Settings
     public string Latest = "";      // "id=tag|url|asset" lines from the last update check
     public string LastCheck = "";   // when that was, as a round-trip date
     public string ThemeName = "Midnight";
+    public string HubTheme = "Signal dark"; // Hub's own look: one of UI.Themes
     public string Skipped = "";     // "id=tag" lines: releases the user chose to skip
     public bool StayInTray = true, CheckUpdates = true, AutoInstall, ListView;
 
@@ -210,7 +211,7 @@ class Settings
 
     public static Settings Load()
     {
-        if (Program.Demo) return new Settings { ListView = Environment.GetCommandLineArgs().Contains("--list"), StartWith = "KinetikCalendar|KinetikClock|KinetikNotes", Latest = DemoReleases(), LastCheck = DateTime.UtcNow.AddMinutes(-3).ToString("o") };
+        if (Program.Demo) return new Settings { HubTheme = Environment.GetCommandLineArgs().SkipWhile(x => x != "--theme").Skip(1).FirstOrDefault() ?? "Signal dark", ListView = Environment.GetCommandLineArgs().Contains("--list"), StartWith = "KinetikCalendar|KinetikClock|KinetikNotes", Latest = DemoReleases(), LastCheck = DateTime.UtcNow.AddMinutes(-3).ToString("o") };
         Settings s = null;
         for (int attempt = 0; attempt < 4; attempt++)
         {
@@ -1411,6 +1412,7 @@ class HubContext : ApplicationContext
     }
 
     public Settings Cfg { get { return c; } }
+    public HubForm Form { get { return form; } }
 
     public void ShowHub()
     {
@@ -1696,24 +1698,44 @@ class HubContext : ApplicationContext
 // ======================================================================= The window
 static class UI
 {
-    // Kinetik's Swiss-grid look, shared with Stats v6 "Signal": warm white and near-black, one structural orange.
-    static bool Lt { get { return KinetikSuite.Look.Current.Light; } }
-    public static readonly Color Orange = Color.FromArgb(255, 90, 0), Ink = Color.FromArgb(8, 8, 7), Paper = Color.FromArgb(247, 243, 235);
-    public static Color Page { get { return Lt ? Paper : Color.FromArgb(11, 11, 10); } }
-    public static Color Card { get { return Page; } }
-    public static Color CardHi { get { return Lt ? Color.FromArgb(238, 233, 223) : Color.FromArgb(28, 27, 25); } }
-    public static Color Accent { get { return Orange; } }
+    // Kinetik's Swiss-grid looks, the Signal and Runner themes from Stats v6.
+    public static readonly string[] Themes = { "Signal dark", "Signal light", "Runner dark", "Runner light", "Runner cyan" };
+    public static string Theme = "Signal dark";
+    static Color C(int r, int g, int b) { return Color.FromArgb(r, g, b); }
+    public static readonly Color Ink = C(8, 8, 7);
+    public static bool Runner { get { return Theme.StartsWith("Runner"); } }
+    public static bool Light { get { return Theme.EndsWith("light"); } }
+    // page, hover, field, text, secondary text, structural colour
+    static Color[] P
+    {
+        get
+        {
+            switch (Theme)
+            {
+                case "Signal light": return new[] { C(242, 240, 234), C(228, 225, 218), C(255, 253, 248), C(18, 18, 18), C(86, 84, 80), C(255, 90, 0) };
+                case "Runner dark": return new[] { C(18, 22, 24), C(40, 47, 49), C(31, 37, 39), C(247, 247, 242), C(176, 190, 192), C(255, 242, 0) };
+                case "Runner light": return new[] { C(244, 244, 242), C(225, 227, 225), C(235, 237, 235), C(10, 10, 10), C(76, 85, 85), C(255, 242, 0) };
+                case "Runner cyan": return new[] { C(10, 29, 44), C(22, 56, 69), C(18, 45, 59), C(233, 249, 250), C(157, 198, 208), C(0, 235, 230) };
+                default: return new[] { C(18, 18, 18), C(40, 40, 40), C(36, 36, 36), C(242, 240, 234), C(170, 170, 170), C(255, 90, 0) };
+            }
+        }
+    }
+    public static Color Page { get { return P[0]; } }
+    public static Color Card { get { return P[0]; } }
+    public static Color CardHi { get { return P[1]; } }
+    public static Color Field { get { return P[2]; } }
+    public static Color Text { get { return P[3]; } }
+    public static Color Sub { get { return P[4]; } }
+    public static Color Accent { get { return P[5]; } }
+    public static Color Orange { get { return P[5]; } } // the structural colour, whatever the theme calls it
     public static Color OnAccent { get { return Ink; } }
-    public static Color Text { get { return Lt ? Ink : Paper; } }
-    public static Color Sub { get { return Lt ? Color.FromArgb(98, 92, 84) : Color.FromArgb(160, 154, 144); } }
-    public static Color Field { get { return Lt ? Color.FromArgb(236, 231, 221) : Color.FromArgb(30, 29, 27); } }
-    public static Color Good { get { return Orange; } }
-    public static Color Warn { get { return Lt ? Color.FromArgb(200, 50, 0) : Color.FromArgb(255, 130, 70); } }
+    public static Color Good { get { return Accent; } }
+    public static Color Warn { get { return Light ? Color.FromArgb(200, 50, 0) : Color.FromArgb(255, 130, 70); } }
     public static Color Off { get { return Sub; } }
     public static float Px(Control c, float v) { return v * c.DeviceDpi / 96f; }
-    public static Font Impact(float pt) { return new Font(Draw.HasFont("Impact") ? "Impact" : "Arial Black", pt); }
-    public static Font Narrow(float pt, bool bold = true) { return new Font(Draw.HasFont("Arial Narrow") ? "Arial Narrow" : "Arial", pt, bold ? FontStyle.Bold : FontStyle.Regular); }
-    public static Font Mono(float pt) { return new Font("Courier New", pt); }
+    public static Font Impact(float pt) { return Runner && Draw.HasFont("Bahnschrift") ? new Font("Bahnschrift", pt * 0.9f, FontStyle.Bold) : new Font(Draw.HasFont("Impact") ? "Impact" : "Arial Black", pt); }
+    public static Font Narrow(float pt, bool bold = true) { return new Font(Runner && Draw.HasFont("Bahnschrift") ? "Bahnschrift" : Draw.HasFont("Arial Narrow") ? "Arial Narrow" : "Arial", pt, bold ? FontStyle.Bold : FontStyle.Regular); }
+    public static Font Mono(float pt) { return new Font(Runner && Draw.HasFont("Bahnschrift") ? "Bahnschrift" : "Courier New", pt); }
     // A square tick box in the grid look.
     public static void Square(CheckBox b)
     {
@@ -1850,8 +1872,9 @@ class HubForm : Form
     public HubForm(HubContext hub)
     {
 
-        HandleCreated += (s, e) => KinetikSuite.Look.Current.Window(Handle); // title bar in the Kinetik apps' theme
         this.hub = hub; c = hub.Cfg;
+        UI.Theme = Array.IndexOf(UI.Themes, c.HubTheme) >= 0 ? c.HubTheme : UI.Themes[0];
+        HandleCreated += (s, e) => KinetikSuite.Look.Make(UI.Light ? "Light" : "Dark", "Sky").Window(Handle); // title bar light or dark to match
         k = DeviceDpi / 96f;
         Text = "Kinetik Hub";
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
@@ -1882,9 +1905,7 @@ class HubForm : Form
         Rail(new NavItem("Updates"), ry, hub.ShowUpdates); ry += 34 + 14; railLine1 = ry; ry += 12;
         Cap("CUSTOMISE", 18, ry, UI.Impact(11f), UI.Text); ry += 28;
         NavItem appTheme = null;
-        appTheme = new NavItem("App theme"); Rail(appTheme, ry, () => ShowLookMenu(appTheme)); ry += 34;
-        Rail(new NavItem("Widget theme"), ry, ThemeAll); ry += 34;
-        Rail(new NavItem("Suite settings"), ry, () => { using (var f = new SuiteForm(this)) f.ShowDialog(this); }); ry += 34;
+        appTheme = new NavItem("Theme"); Rail(appTheme, ry, () => ShowThemeMenu(appTheme)); ry += 34;
         var view = new NavItem(c.ListView ? "Card view" : "List view");
         Rail(view, ry, () => { c.ListView = !c.ListView; c.Save(); view.Text = c.ListView ? "Card view" : "List view"; view.Invalidate(); LayoutRows(); }); ry += 34 + 14; railLine2 = ry; ry += 12;
         Cap("SYSTEM", 18, ry, UI.Impact(11f), UI.Text); ry += 28;
@@ -1999,12 +2020,22 @@ class HubForm : Form
 
     // ---- toolbar
     // A theme (and, ticked by default, a background opacity) for every app at once. Suite settings has the rest.
-    // The theme of every Kinetik app's windows and menus, as a menu under the button.
-    void ShowLookMenu(Control under)
+    // Hub's own look: the Signal and Runner themes from Stats. Picking one reopens the window in it.
+    void ShowThemeMenu(Control under)
     {
-        var menu = new ContextMenuStrip { Renderer = KinetikSuite.Look.Current.MenuRenderer() };
-        var before = KinetikSuite.Look.Current;
-        KinetikSuite.Look.FillMenu(menu.Items, () => KinetikSuite.Look.Recolour(this, before));
+        var menu = new ContextMenuStrip { Renderer = KinetikSuite.Look.Make(UI.Light ? "Light" : "Dark", "Sky").MenuRenderer() };
+        foreach (var name in UI.Themes)
+        {
+            var n = name;
+            var item = new ToolStripMenuItem(n) { Checked = n == UI.Theme, Enabled = n != UI.Theme };
+            menu.Items.Add(item);
+            item.Click += (s, e) =>
+            {
+                c.HubTheme = n; c.Save();
+                var at = Location; var h = hub;
+                BeginInvoke((Action)(() => { Close(); h.ShowHub(); if (h.Form != null) h.Form.Location = at; }));
+            };
+        }
         menu.Closed += (s, e) => BeginInvoke((Action)menu.Dispose);
         menu.Show(under, new Point(0, under.Height + 2));
     }
