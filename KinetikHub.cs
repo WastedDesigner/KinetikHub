@@ -2279,12 +2279,13 @@ class AppRow : Panel
         run.Left = stop.Left - I(4) - run.Width;
         deploy.Left = run.Left - I(4) - deploy.Width;
         more.Top = run.Top = stop.Top = deploy.Top = list ? I(15) : I(H - 38);
-        pic.Visible = false;
+        pic.Visible = true;
         if (list)
         {
             num.SetBounds(I(14), I(20), I(30), I(18)); num.TextAlign = ContentAlignment.TopLeft;
-            name.SetBounds(I(46), I(8), I(220), I(26)); name.Font = UI.Impact(13f);
-            ver.SetBounds(I(46), I(33), I(220), I(18));
+            pic.SetBounds(I(46), I(10), I(34), I(34));
+            name.SetBounds(I(88), I(8), I(178), I(26)); name.Font = UI.Impact(13f);
+            ver.SetBounds(I(88), I(33), I(178), I(18));
             where.SetBounds(I(284), I(10), I(130), I(18)); where.TextAlign = ContentAlignment.TopLeft;
             news.SetBounds(I(284), I(32), I(130), I(18)); news.Font = UI.Narrow(8.5f);
             login.SetBounds(deploy.Left - I(112), I(17), I(104), I(24));
@@ -2294,7 +2295,8 @@ class AppRow : Panel
         {
             num.SetBounds(I(14), I(10), I(40), I(16)); num.TextAlign = ContentAlignment.TopLeft;
             where.SetBounds(I(60), I(10), I(W - 74), I(16)); where.TextAlign = ContentAlignment.TopRight;
-            name.SetBounds(I(12), I(30), I(W - 24), I(62)); name.Font = UI.Impact(17f);
+            pic.SetBounds(I(14), I(36), I(48), I(48));
+            name.SetBounds(I(70), I(30), I(W - 82), I(62)); name.Font = UI.Impact(17f);
             ver.SetBounds(I(14), I(94), I(W - 28), I(16));
             news.SetBounds(I(14), I(110), I(W - 28), I(16)); news.Font = UI.Narrow(8.5f);
             login.SetBounds(I(12), I(128), I(120), I(22));
