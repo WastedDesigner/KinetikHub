@@ -23,12 +23,12 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Kinetik Hub")]
 [assembly: AssemblyProduct("Kinetik Hub")]
 [assembly: AssemblyCopyright("Copyright © 2026 Akila Sella Hennedige")]
-[assembly: AssemblyVersion("2.3.1.0")]
+[assembly: AssemblyVersion("2.3.2.0")]
 [assembly: AssemblyFileVersion("2.3.1.0")]
 
 static class Program
 {
-    public const string Version = "2.3.1";
+    public const string Version = "2.3.2";
 
     [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
     [DllImport("kernel32.dll")] static extern bool SetProcessWorkingSetSize(IntPtr p, IntPtr min, IntPtr max);
@@ -1832,7 +1832,7 @@ static class UI
             {
                 case "Signal light": return new[] { C(242, 240, 234), C(228, 225, 218), C(255, 253, 248), C(18, 18, 18), C(86, 84, 80), C(255, 90, 0) };
                 case "Runner dark": return new[] { C(18, 22, 24), C(40, 47, 49), C(31, 37, 39), C(247, 247, 242), C(176, 190, 192), C(255, 242, 0) };
-                case "Runner light": return new[] { C(244, 244, 242), C(225, 227, 225), C(235, 237, 235), C(10, 10, 10), C(76, 85, 85), C(255, 242, 0) };
+                case "Runner light": return new[] { C(244, 244, 242), C(225, 227, 225), C(235, 237, 235), C(10, 10, 10), C(76, 85, 85), C(0, 150, 220) };
                 case "Runner cyan": return new[] { C(10, 29, 44), C(22, 56, 69), C(18, 45, 59), C(233, 249, 250), C(157, 198, 208), C(0, 235, 230) };
                 default: return new[] { C(18, 18, 18), C(40, 40, 40), C(36, 36, 36), C(242, 240, 234), C(170, 170, 170), C(255, 90, 0) };
             }
