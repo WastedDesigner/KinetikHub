@@ -2283,7 +2283,7 @@ class AppRow : Panel
         if (list)
         {
             num.SetBounds(I(14), I(20), I(30), I(18)); num.TextAlign = ContentAlignment.TopLeft;
-            pic.SetBounds(I(46), I(10), I(34), I(34));
+            pic.SetBounds(I(46), I(12), I(34), I(34));
             name.SetBounds(I(88), I(8), I(178), I(26)); name.Font = UI.Impact(13f);
             ver.SetBounds(I(88), I(33), I(178), I(18));
             where.SetBounds(I(284), I(10), I(130), I(18)); where.TextAlign = ContentAlignment.TopLeft;
@@ -2296,7 +2296,7 @@ class AppRow : Panel
             num.SetBounds(I(14), I(10), I(40), I(16)); num.TextAlign = ContentAlignment.TopLeft;
             where.SetBounds(I(60), I(10), I(W - 74), I(16)); where.TextAlign = ContentAlignment.TopRight;
             pic.SetBounds(I(14), I(36), I(48), I(48));
-            name.SetBounds(I(70), I(30), I(W - 82), I(62)); name.Font = UI.Impact(17f);
+            name.SetBounds(I(70), I(32), I(W - 82), I(56)); name.Font = UI.Impact(17f); name.TextAlign = ContentAlignment.MiddleLeft;
             ver.SetBounds(I(14), I(94), I(W - 28), I(16));
             news.SetBounds(I(14), I(110), I(W - 28), I(16)); news.Font = UI.Narrow(8.5f);
             login.SetBounds(I(12), I(128), I(120), I(22));
