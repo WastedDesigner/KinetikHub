@@ -28,7 +28,7 @@ using Microsoft.Win32;
 
 static class Program
 {
-    public const string Version = "2.3.2";
+    public const string Version = "2.3.3";
 
     [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
     [DllImport("kernel32.dll")] static extern bool SetProcessWorkingSetSize(IntPtr p, IntPtr min, IntPtr max);
@@ -182,7 +182,7 @@ class Settings
     public string Moved = "";       // "id=what" lines: the apps' own startup entries Hub took over, so they can be put back
     public string Latest = "";      // "id=tag|url|asset" lines from the last update check
     public string LastCheck = "";   // when that was, as a round-trip date
-    public string ThemeName = "Midnight";
+    public string ThemeName = "Signal dark";
     public string HubTheme = "Signal dark"; // Hub's own look: one of UI.Themes
     public string Skipped = "";     // "id=tag" lines: releases the user chose to skip
     public bool StayInTray = true, CheckUpdates = true, AutoInstall, ListView;
@@ -2606,7 +2606,7 @@ class SuiteForm : Form
         Controls.Add(new Label { Text = "Tick what to change. Apps that are running restart to pick it up; Kinetik Stats asks for administrator.", AutoSize = false, Width = I(484), Height = I(36), Left = I(18), Top = I(44), ForeColor = UI.Sub });
 
         int y = I(88);
-        theme = CurrentText("ThemeName", "Midnight");
+        theme = CurrentText("ThemeName", "Signal dark");
         var themeBtn = new FlatBtn(ThemeText(theme)) { Width = I(200), Height = I(28) };
         var themeBox = Row("Theme", "ThemeName", themeBtn, ref y, () => theme);
         themeBtn.Click += (s, e) =>
@@ -2642,7 +2642,7 @@ class SuiteForm : Form
     }
 
     static bool HasFont(string name) { try { using (var f = new FontFamily(name)) return f.Name == name; } catch { return false; } }
-    static string ThemeText(string t) { return t == "Auto" ? "Match Windows" : t == "Midnight" ? "Dark" : t == "Light" ? "Light" : "Dark"; }
+    static string ThemeText(string t) { return t == "Auto" ? "Match Windows" : t == "App" ? "Match app theme" : Theme.All.Any(x => x.Name == t) ? t : "Signal dark"; }
 
     CheckBox Row(string label, string key, Control input, ref int y, Func<object> value)
     {
@@ -2728,8 +2728,13 @@ class Theme
 
     public static readonly Theme[] All =
     {
-        new Theme("Midnight", C(22, 22, 26), C(242, 242, 246), C(168, 168, 180), C(240, 88, 88), false),
-        new Theme("Light", C(246, 246, 248), C(24, 24, 28), C(96, 96, 106), C(230, 70, 70), true),
+        new Theme("Signal dark", C(18, 18, 18), C(242, 240, 234), C(170, 170, 170), C(255, 90, 0), false),
+        new Theme("Signal OLED", C(0, 0, 0), C(242, 240, 234), C(170, 170, 170), C(255, 90, 0), false),
+        new Theme("Signal light", C(242, 240, 234), C(18, 18, 18), C(86, 84, 80), C(189, 64, 0), true),
+        new Theme("Runner dark", C(18, 22, 24), C(247, 247, 242), C(176, 190, 192), C(255, 242, 0), false),
+        new Theme("Runner OLED", C(0, 0, 0), C(247, 247, 242), C(176, 190, 192), C(255, 242, 0), false),
+        new Theme("Runner light", C(244, 244, 242), C(10, 10, 10), C(76, 85, 85), C(0, 150, 220), true),
+        new Theme("Runner cyan", C(10, 29, 44), C(233, 249, 250), C(157, 198, 208), C(0, 235, 230), false),
     };
 
     public static Theme Get(string name)
@@ -2745,10 +2750,10 @@ class Theme
                     light = k != null && Convert.ToInt32(k.GetValue("AppsUseLightTheme", 0)) == 1;
             }
             catch { }
-            return Get(light ? "Light" : "Midnight");
+            return Get(light ? "Signal light" : "Signal dark");
         }
-        foreach (var t in All) if (t.Name == name) return t;
-        return All[0];
+        foreach (var t in All) if (string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase)) return t;
+        return All[0]; // a theme saved by an older version (Midnight, Light, ...) falls back to Signal dark
     }
 }
 
@@ -2933,9 +2938,9 @@ class ThemePicker : Form
         BackColor = Page;
         float k = DeviceDpi / 96f;
         var flow = new FlowLayoutPanel { Left = (int)(16 * k), Top = (int)(16 * k), Width = (int)(3 * 118 * k), AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MaximumSize = new Size((int)(3 * 118 * k), 0), WrapContents = true, BackColor = Page };
-        foreach (var name in new[] { "Auto" }.Concat(Theme.All.Select(t => t.Name)))
+        foreach (var name in new[] { "Auto", "App" }.Concat(Theme.All.Select(t => t.Name)))
         {
-            var tile = new ThemeTile(name, name == current, k);
+            var tile = new ThemeTile(name, string.Equals(name, current, StringComparison.OrdinalIgnoreCase), k);
             tile.Click += (s, e) =>
             {
                 foreach (ThemeTile o in flow.Controls) o.SetSelected(o == tile);
@@ -2993,15 +2998,15 @@ class ThemeTile : Control
         var inner = new RectangleF(I(8), I(8), Width - I(16), Height - I(34));
         if (ThemeName == "Auto")
         {
-            Mini(g, inner, Theme.Get("Midnight"));
+            Mini(g, inner, Theme.Get("Signal dark"));
             var st = g.Save();
             g.SetClip(new RectangleF(inner.X + inner.Width / 2, inner.Y, inner.Width, inner.Height));
-            Mini(g, inner, Theme.Get("Light"));
+            Mini(g, inner, Theme.Get("Signal light"));
             g.Restore(st);
         }
         else Mini(g, inner, Theme.Get(ThemeName));
         using (var f = new Font(Draw.Family, 9f))
-            TextRenderer.DrawText(g, ThemeName == "Auto" ? "Match Windows" : ThemeName == "Midnight" ? "Dark" : ThemeName, f, new Rectangle(0, Height - I(26), Width, I(20)), selected ? ThemePicker.TextCol : ThemePicker.SubCol,
+            TextRenderer.DrawText(g, ThemeName == "Auto" ? "Match Windows" : ThemeName == "App" ? "Match app theme" : ThemeName, f, new Rectangle(0, Height - I(26), Width, I(20)), selected ? ThemePicker.TextCol : ThemePicker.SubCol,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
     }
 
